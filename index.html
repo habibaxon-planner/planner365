@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>365 Planner</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b7a75">
+<link rel="icon" href="icon-192.png">
+<meta name="claude:search" content="A 365-day planner app prototype in Uzbek with five tabs: learning goals, AI assistant preview, daily tasks, progress chart and profile. A person adds tasks, ticks them off and sees weekly progress. Mobile layout with a bottom tab bar.">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#132b2a;--mut:#5b716f;--line:#cfdcd8;--acc:#0b7a75;--on:#fff;box-sizing:border-box;color-scheme:light;padding-top:env(safe-area-inset-top,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1b1b;--card:#172928;--ink:#e6f1ee;--mut:#93aca8;--line:#2b4442;--acc:#4cc7bd;--on:#06201e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1b1b;--card:#172928;--ink:#e6f1ee;--mut:#93aca8;--line:#2b4442;--acc:#4cc7bd;--on:#06201e;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:20px 16px calc(96px + env(safe-area-inset-bottom,0px))}
+h1{font-size:26px;margin:0 0 4px}p{color:var(--mut);margin:0 0 16px}
+.year{display:grid;grid-template-columns:repeat(31,1fr);gap:2px;margin:0 0 20px}
+.year i{aspect-ratio:1;border-radius:50%;background:var(--line)}
+.year i.p{background:var(--acc)}.year i.t{background:var(--ink);transform:scale(1.7)}
+.row{display:flex;gap:8px;margin-bottom:12px}
+input[type=text]{flex:1;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer}
+.add{border:0;border-radius:10px;background:var(--acc);color:var(--on);padding:0 16px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+li span{flex:1;overflow-wrap:anywhere}li.d span{text-decoration:line-through;color:var(--mut)}
+li input{width:20px;height:20px;accent-color:var(--acc)}
+.x{border:0;background:none;color:var(--mut)}
+.bars{display:flex;align-items:flex-end;gap:8px;height:180px}
+.bars div{flex:1;text-align:center;font-size:12px;height:100%;display:flex;flex-direction:column;justify-content:flex-end}
+.bars b{display:block;background:var(--acc);border-radius:6px 6px 0 0;min-height:3px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;background:none;color:var(--mut);padding:12px 2px;font-size:12px}
+nav button[aria-selected=true]{color:var(--acc);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+section[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<section id="talim" hidden><h1>Ta’lim</h1><p>O‘rganmoqchi bo‘lgan narsalaringizni yozing.</p><div data-list="study"></div></section>
+<section id="ai" hidden><h1>AI yordamchi</h1><p>Dars bo‘yicha savol bering. Javoblarni Google Gemini yozadi, u xato qilishi mumkin.</p>
+<div class="row"><input type="text" id="key" autocomplete="off" aria-label="Gemini API kaliti" placeholder="Gemini API kaliti" style="-webkit-text-security:disc"></div>
+<div id="chat"></div><div class="row"><input type="text" id="q" aria-label="Savol" placeholder="Savolingiz"><button class="add" id="ask">Yuborish</button></div></section>
+<section id="home"><h1 id="date"></h1><p id="left"></p><div class="year" id="year" aria-hidden="true"></div><div class="row"><input type="date" id="pick" aria-label="Kunni tanlang" min="2027-01-01" max="2027-12-31" style="flex:1;padding:12px;font:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)"></div><div data-list="tasks"></div></section>
+<section id="graf" hidden><h1>Grafika</h1><p>Oxirgi 7 kunda bajarilgan vazifalar.</p><div class="bars" id="bars"></div></section>
+<section id="profil" hidden><h1>Profil</h1><p>Ismingizni kiriting.</p><div class="row"><input type="text" id="name" aria-label="Ism" placeholder="Ismingiz"></div><p id="stat"></p><h2>Ranglar</h2><p>Qismni tanlang, keyin rangni bosing.</p><div id="colors"></div><p></p><button class="add" id="reset" style="padding:12px 16px">Asl ranglarni qaytarish</button></section>
+</main>
+<nav></nav>
+<script>
+const $=id=>document.getElementById(id),KEY='p365';
+let S={tasks:[],study:[],name:''};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const day=d=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+const now=new Date(),y=2027;
+const total=(new Date(y,1,29).getMonth()==1)?366:365;
+const n=Math.round((new Date(now.getFullYear(),now.getMonth(),now.getDate())-new Date(y,0,1))/864e5)+1;
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+$('pick').value=now.getFullYear()<y?'2027-01-01':now.getFullYear()>y?'2027-12-31':iso(now);
+S.tasks.forEach(t=>t.date=t.date||$('pick').value);
+const M=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
+$('date').textContent='2027-yil rejasi';
+$('left').textContent=n<1?'Yil boshlanishiga '+(1-n)+' kun qoldi.':n>total?'2027-yil tugadi.':now.getDate()+'-'+M[now.getMonth()]+', yilning '+n+'-kuni. '+(total-n)+' kun qoldi.';
+for(let i=1;i<=total;i++){const e=document.createElement('i');e.className=i<n?'p':i==n?'t':'';$('year').append(e)}
+function stats(){
+ const done=[...S.tasks,...S.study].filter(t=>t.done);
+ $('bars').innerHTML='';
+ const c=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);c.push([d.getDate(),done.filter(t=>t.done===day(d)).length])}
+ const max=Math.max(1,...c.map(x=>x[1]));
+ c.forEach(([l,v])=>$('bars').insertAdjacentHTML('beforeend',`<div>${v}<b style="height:${v/max*75}%"></b>${l}</div>`));
+ $('stat').textContent='Jami bajarilgan vazifalar: '+done.length;
+}
+document.querySelectorAll('[data-list]').forEach(box=>{
+ const k=box.dataset.list;
+ box.innerHTML='<div class="row"><input type="text" aria-label="Yangi vazifa" placeholder="Yangi vazifa"><button class="add">Qo‘shish</button></div><ul></ul>';
+ const inp=box.querySelector('input'),ul=box.querySelector('ul');
+ function draw(){
+  ul.innerHTML='';
+  S[k].forEach((t,i)=>{
+   if(k==='tasks'&&t.date!==$('pick').value)return;
+   const li=document.createElement('li');li.className=t.done?'d':'';
+   li.innerHTML='<input type="checkbox" aria-label="Bajarildi"><span></span><button class="x">O‘chirish</button>';
+   li.querySelector('span').textContent=t.text;
+   const c=li.querySelector('input');c.checked=!!t.done;
+   c.onchange=()=>{t.done=c.checked?day(new Date()):'';save();draw()};
+   li.querySelector('button').onclick=()=>{S[k].splice(i,1);save();draw()};
+   ul.append(li);
+  });
+  stats();
+ }
+ const add=()=>{const v=inp.value.trim();if(v){S[k].push({text:v,done:'',date:k==='tasks'?$('pick').value:''});inp.value='';save();draw()}};
+ box.querySelector('.add').onclick=add;
+ inp.onkeydown=e=>{if(e.key==='Enter')add()};
+ if(k==='tasks')$('pick').onchange=e=>{if(!e.target.value)e.target.value='2027-01-01';draw()};
+ draw();
+});
+const C=[['bg','Orqa fon'],['card','Kartalar va pastki menyu'],['ink','Matn'],['mut','Kichik matn'],['line','Chiziqlar'],['acc','Tugmalar va grafika'],['on','Tugma matni']];
+const root=document.documentElement;
+S.colors=S.colors||{};
+function paint(){
+ C.forEach(([k])=>S.colors[k]?root.style.setProperty('--'+k,S.colors[k]):root.style.removeProperty('--'+k));
+ const box=$('colors');box.innerHTML='';
+ const sel=document.createElement('select');sel.setAttribute('aria-label','Qaysi qism rangi');
+ sel.style.cssText='width:100%;padding:12px;margin-bottom:12px;font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)';
+ C.forEach(([k,l])=>sel.add(new Option(l,k)));
+ sel.value=part;sel.onchange=()=>part=sel.value;
+ const grid=document.createElement('div');
+ grid.style.cssText='display:grid;grid-template-columns:repeat(6,1fr);gap:8px';
+ SW.forEach((c,i)=>{
+  const b=document.createElement('button');
+  b.setAttribute('aria-label','Rang '+(i+1));
+  b.style.cssText='aspect-ratio:1;border-radius:50%;border:2px solid #888;background:'+c;
+  b.onclick=()=>{S.colors[part]=c;root.style.setProperty('--'+part,c);save()};
+  grid.append(b);
+ });
+ box.append(sel,grid);
+}
+let part='bg';
+const SW=['#ffffff','#d9d9d9','#a6a6a6','#666666','#333333','#000000'];
+[0,25,40,55,90,140,175,200,220,260,290,330].forEach(h=>[90,75,55,38,20].forEach(v=>SW.push(`hsl(${h} 70% ${v}%)`)));
+$('reset').onclick=()=>{S.colors={};save();paint()};
+paint();
+$('name').value=S.name;$('name').oninput=e=>{S.name=e.target.value;save()};
+[['talim','Ta’lim'],['ai','AI yordamchi'],['home','Asosiy'],['graf','Grafika'],['profil','Profil']].forEach(([id,l])=>{
+ const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-selected',id==='home');
+ b.onclick=()=>{document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id);document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));scrollTo(0,0)};
+ document.querySelector('nav').append(b);
+});
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
+<script>
+(()=>{const g=id=>document.getElementById(id),hist=[];
+try{g("key").value=localStorage.getItem("gkey")||""}catch(e){}
+g("key").onchange=()=>{try{localStorage.setItem("gkey",g("key").value.trim())}catch(e){}};
+const say=(who,t)=>{const p=document.createElement("p");p.style.cssText="white-space:pre-wrap;color:var(--ink)";p.textContent=who+": "+t;g("chat").append(p);p.scrollIntoView({block:"center"});return p};
+async function ask(){
+ const q=g("q").value.trim(),key=g("key").value.trim();
+ if(!q||g("ask").disabled)return;
+ if(!key){say("AI","Avval API kalitini kiriting.");return}
+ g("q").value="";g("ask").disabled=true;say("Siz",q);const out=say("AI","Yozyapman…");
+ const msgs=[...hist.slice(-10),{role:"user",parts:[{text:q}]}];
+ try{
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({system_instruction:{parts:[{text:"Sen o‘quvchiga darslarda yordam beradigan mehribon yordamchisan. O‘zbek tilida qisqa va sodda tushuntir. Markdown ishlatma."}]},contents:msgs})});
+  if(!r.ok)throw r.status;
+  const d=await r.json(),t=d.candidates[0].content.parts.filter(p=>!p.thought).map(p=>p.text||"").join("");
+  hist.push(msgs[msgs.length-1],{role:"model",parts:[{text:t}]});out.textContent="AI: "+t;
+ }catch(e){out.textContent="AI: Javob olinmadi"+(typeof e==="number"?" (xato "+e+")":"")+". Internet va kalitni tekshirib, qayta urinib ko‘ring.";g("q").value=q}
+ g("ask").disabled=false;
+}
+g("ask").onclick=ask;g("q").onkeydown=e=>{if(e.key==="Enter")ask()};
+})();
+</script>
+</body>
+</html>
